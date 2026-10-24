@@ -1,0 +1,31 @@
+# Python
+venv/
+.venv/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Segredos e ambiente local
+.env
+.env.*
+!.env.example
+*.log
+
+# Frontend (não pertence ao contexto do backend)
+frontend/
+
+# VCS / tooling
+.git/
+.gitignore
+.gitattributes
+.gcloudignore
+scripts/
+deploy.ps1
+
+# Docs
+README.md
+PRD.md
+SDD.md

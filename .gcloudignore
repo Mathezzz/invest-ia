@@ -1,0 +1,8 @@
+# Herda todas as regras do .gitignore (venv, node_modules, dist, .env, logs, ...)
+#!include:.gitignore
+
+# Extras para o build do Google Cloud Run / Cloud Build
+.gcloudignore
+.git/
+*.tar
+*.zip

@@ -1,0 +1,14 @@
+# Linhas de fim padrão
+* text=auto
+
+# Shell scripts devem ficar em LF (senão quebram dentro dos containers Linux)
+*.sh text eol=lf
+
+# Dockerfiles em LF
+Dockerfile text eol=lf
+frontend/Dockerfile text eol=lf
+
+# Artefatos binários
+*.png binary
+*.jpg binary
+*.ico binary

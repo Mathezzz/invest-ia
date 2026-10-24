@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "investia-poc"
+version = "0.1.0"
+description = "POC educacional de agente IA para análise quantitativa de investimentos"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "langchain>=1.0,<2.0",
+  "langchain-openai>=1.0,<2.0",
+  "langgraph>=1.0,<2.0",
+  "langgraph-cli[inmem]>=0.4",
+  "numpy>=2.0,<3.0",
+  "pandas>=2.2,<4.0",
+  "scipy>=1.14,<2.0",
+  "requests>=2.32,<3.0",
+  "yfinance>=0.2.66,<2.0",
+  "python-dotenv>=1.0,<2.0",
+  "colorama; sys_platform == 'win32'",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend"]
