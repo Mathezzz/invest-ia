@@ -9,6 +9,10 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # O Google ID token (Authorization Bearer) injetado pelo entrypoint estoura o
+    # buffer de cabeçalho padrao (8k) -> 'Request Header Or Cookie Too Large'.
+    large_client_header_buffers 4 32k;
+
     # LangGraph (e a plataforma IAM Google) emitem headers de resposta grandes;
     # o buffer padrao de 8k do nginx gera 'upstream sent too big header'.
     proxy_buffer_size 128k;
