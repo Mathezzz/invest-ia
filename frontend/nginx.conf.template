@@ -23,10 +23,13 @@ server {
     # O header x-api-key é injetado server-side (nunca aparece no bundle do browser).
     # As variáveis BACKEND_URL, INVESTIA_API_KEY e GOOGLE_ID_TOKEN (env vars) são
     # substituídas por envsubst no boot; o GOOGLE_ID_TOKEN é renovado no entrypoint.
+    # ATENCAO: usar Host $proxy_host (host do BACKEND_URL) e NAO $host - o Cloud Run
+    # roteia pelo header Host; com $host a chamada voltava para o servico do front
+    # em loop ('cursor malformed response / Service Unavailable').
     location ^~ /threads {
         proxy_pass ${BACKEND_URL};
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host $proxy_host;
         proxy_set_header x-api-key ${INVESTIA_API_KEY};
         proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
         proxy_buffering off;
@@ -37,7 +40,7 @@ server {
     location ^~ /assistants {
         proxy_pass ${BACKEND_URL};
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host $proxy_host;
         proxy_set_header x-api-key ${INVESTIA_API_KEY};
         proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
         proxy_buffering off;
