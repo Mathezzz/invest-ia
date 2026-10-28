@@ -1,0 +1,9 @@
+# Frontend — contexto apenas do site
+node_modules/
+dist/
+.env
+.env.local
+*.log
+*.tsbuildinfo
+.git/
+.dockerignore

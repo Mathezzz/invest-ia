@@ -6,3 +6,7 @@
 .git/
 *.tar
 *.zip
+
+# Nao pertencem ao contexto do backend
+frontend/
+scripts/
