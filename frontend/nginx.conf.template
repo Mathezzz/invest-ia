@@ -9,6 +9,12 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # LangGraph (e a plataforma IAM Google) emitem headers de resposta grandes;
+    # o buffer padrao de 8k do nginx gera 'upstream sent too big header'.
+    proxy_buffer_size 128k;
+    proxy_buffers 8 256k;
+    proxy_busy_buffers_size 256k;
+
     # Reverse proxy para a API LangGraph.
     # O header x-api-key é injetado server-side (nunca aparece no bundle do browser).
     # As variáveis BACKEND_URL, INVESTIA_API_KEY e GOOGLE_ID_TOKEN (env vars) são
