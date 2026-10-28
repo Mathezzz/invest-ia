@@ -11,12 +11,14 @@ server {
 
     # Reverse proxy para a API LangGraph.
     # O header x-api-key é injetado server-side (nunca aparece no bundle do browser).
-    # As variáveis BACKEND_URL e INVESTIA_API_KEY (env vars) são substituídas por envsubst no boot.
+    # As variáveis BACKEND_URL, INVESTIA_API_KEY e GOOGLE_ID_TOKEN (env vars) são
+    # substituídas por envsubst no boot; o GOOGLE_ID_TOKEN é renovado no entrypoint.
     location ^~ /threads {
         proxy_pass ${BACKEND_URL};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header x-api-key ${INVESTIA_API_KEY};
+        proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
         proxy_buffering off;
         proxy_request_buffering off;
         proxy_read_timeout 300s;
@@ -27,6 +29,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header x-api-key ${INVESTIA_API_KEY};
+        proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
         proxy_buffering off;
         proxy_read_timeout 300s;
     }
@@ -34,9 +37,11 @@ server {
     location = /info {
         proxy_pass ${BACKEND_URL};
         proxy_set_header x-api-key ${INVESTIA_API_KEY};
+        proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
     }
 
     location = /ok {
         proxy_pass ${BACKEND_URL};
+        proxy_set_header Authorization "Bearer ${GOOGLE_ID_TOKEN}";
     }
 }

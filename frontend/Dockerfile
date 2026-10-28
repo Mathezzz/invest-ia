@@ -10,7 +10,7 @@ ENV VITE_LANGGRAPH_API_URL=${VITE_LANGGRAPH_API_URL}
 RUN npm run build
 
 FROM nginx:alpine
-RUN apk add --no-cache gettext
+RUN apk add --no-cache gettext curl
 COPY nginx.conf.template /etc/nginx/conf.d/default.conf.template
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
