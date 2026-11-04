@@ -16,7 +16,13 @@ BCB_SGS_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{series}/dados"
 
 
 def normalize_ticker(ticker: str) -> str:
-    """Normalize Brazilian tickers for Yahoo Finance; index symbols remain unchanged."""
+    """Padroniza o ticker para consulta no Yahoo Finance.
+
+    Códigos brasileiros sem sufixo recebem ``.SA`` (por exemplo, ``VALE3``
+    vira ``VALE3.SA``). Índices iniciados por ``^`` e tickers que já possuem
+    sufixo são mantidos. Espaços externos são removidos e o código vira
+    maiúsculo.
+    """
     clean = ticker.strip().upper()
     if not clean:
         raise ValueError("Informe um ticker não vazio.")
@@ -26,6 +32,13 @@ def normalize_ticker(ticker: str) -> str:
 
 
 def parse_tickers(tickers: str | list[str], min_count: int = 1, max_count: int = 8) -> list[str]:
+    """Converte a entrada em uma lista validada de tickers únicos.
+
+    Uma string pode conter tickers separados por vírgula. Cada código é
+    normalizado por :func:`normalize_ticker`, duplicatas são removidas sem
+    alterar a ordem e a quantidade deve respeitar ``min_count`` e
+    ``max_count``. O IBOVESPA é reservado como benchmark, não como ativo.
+    """
     values = tickers.split(",") if isinstance(tickers, str) else tickers
     normalized = list(dict.fromkeys(normalize_ticker(x) for x in values if x.strip()))
     if not min_count <= len(normalized) <= max_count:
@@ -36,6 +49,12 @@ def parse_tickers(tickers: str | list[str], min_count: int = 1, max_count: int =
 
 
 def _period_start(period: str) -> date:
+    """Retorna a data inicial aproximada de uma janela suportada.
+
+    A função também valida o nome do período antes de uma consulta externa.
+    A janela é expressa em dias corridos; os dados retornados dependem dos
+    pregões disponíveis no provedor.
+    """
     days_by_period = {"6mo": 183, "1y": 365, "2y": 730, "5y": 1825}
     if period not in days_by_period:
         raise ValueError("Período inválido. Use um destes: 6mo, 1y, 2y ou 5y.")
@@ -43,7 +62,13 @@ def _period_start(period: str) -> date:
 
 
 def fetch_prices(tickers: list[str], period: str = "2y") -> pd.DataFrame:
-    """Fetch adjusted daily close prices for asset tickers and the IBOVESPA."""
+    """Busca preços diários ajustados dos ativos e do IBOVESPA.
+
+    Solicita ao Yahoo Finance o fechamento ajustado (`auto_adjust=True`) na
+    janela informada, normaliza datas e valores, ordena a série e verifica se
+    todos os símbolos solicitados têm dados. O IBOVESPA é incluído para
+    análises que usam o mercado como referência.
+    """
     if not tickers:
         raise ValueError("Nenhum ticker foi informado.")
     _period_start(period)  # Validate requested period before making external calls.
@@ -92,7 +117,12 @@ def fetch_prices(tickers: list[str], period: str = "2y") -> pd.DataFrame:
 
 
 def fetch_selic(start: date, end: date) -> pd.Series:
-    """Fetch daily Meta Selic (% a.a.) from BCB SGS series 432."""
+    """Busca a meta Selic diária (% ao ano) na série SGS 432 do Banco Central.
+
+    Converte os valores percentuais recebidos para frações decimais
+    (por exemplo, 13,75% vira 0,1375), descarta observações inválidas,
+    ordena por data e mantém a última observação quando há datas duplicadas.
+    """
     url = BCB_SGS_URL.format(series=SELIC_SERIES)
     params = {
         "formato": "json",
@@ -119,6 +149,14 @@ def fetch_selic(start: date, end: date) -> pd.Series:
 
 
 def _align_rf(dates: pd.DatetimeIndex) -> tuple[pd.Series, float, str]:
+    """Alinha a Selic anual aos pregões e calcula a referência mais recente.
+
+    Para cada data de pregão, usa a última taxa Selic conhecida (`ffill`);
+    preenche eventual início sem taxa com a primeira observação disponível
+    (`bfill`). Também retorna a última Selic publicada e sua data. A série
+    retornada aqui ainda é anual; a conversão para taxa diária ocorre em
+    :func:`_returns_for`.
+    """
     if len(dates) < 2:
         raise ValueError("A série de retornos tem observações insuficientes.")
     start = (dates.min().date() - timedelta(days=10))
@@ -134,17 +172,38 @@ def _align_rf(dates: pd.DatetimeIndex) -> tuple[pd.Series, float, str]:
 
 
 def annualized_mean(daily_returns: pd.Series | np.ndarray) -> float:
-    """Arithmetic annualized mean return as a decimal fraction."""
+    """Anualiza aritmeticamente a média de retornos diários.
+
+    Calcula ``média(retornos diários) * 252`` e retorna uma fração decimal.
+    É a convenção linear usada pelo projeto, não retorno composto
+    (``(1 + média diária) ** 252 - 1``). Por exemplo, uma média diária de
+    0,1% resulta em 25,2% ao ano.
+    """
     return float(np.mean(daily_returns) * TRADING_DAYS)
 
 
 def annualized_volatility(daily_returns: pd.Series | np.ndarray) -> float:
-    """Annualized sample volatility as a decimal fraction."""
+    """Anualiza o desvio padrão amostral dos retornos diários.
+
+    Usa desvio padrão amostral (``ddof=1``) e calcula
+    ``desvio_diário * sqrt(252)``. O resultado é uma fração decimal ao ano.
+    Isso corresponde a anualizar a variância diária multiplicando-a por 252
+    e depois tirar a raiz quadrada.
+    """
     return float(np.std(daily_returns, ddof=1) * np.sqrt(TRADING_DAYS))
 
 
 def estimate_beta(asset_returns: pd.Series, market_returns: pd.Series, rf_daily: pd.Series | None = None) -> float:
-    """Estimate CAPM beta as covariance(asset excess, market excess)/variance(market excess)."""
+    """Estima o Beta CAPM do ativo em relação ao retorno do mercado.
+
+    Primeiro alinha ativo e mercado pelas datas e remove observações
+    incompletas. Se ``rf_daily`` for fornecida, subtrai a taxa livre de risco
+    diária de ambas as séries. Então calcula
+    ``cov(retorno_excedente_ativo, retorno_excedente_mercado) /
+    var(retorno_excedente_mercado)`` com estimadores amostrais. Exige pelo
+    menos 60 observações alinhadas. Beta mede sensibilidade ao mercado, não
+    volatilidade total.
+    """
     aligned = pd.concat([asset_returns.rename("asset"), market_returns.rename("market")], axis=1).dropna()
     if rf_daily is not None:
         aligned = aligned.join(rf_daily.rename("rf"), how="inner").dropna()
@@ -162,6 +221,18 @@ def estimate_beta(asset_returns: pd.Series, market_returns: pd.Series, rf_daily:
 
 
 def _returns_for(tickers: list[str], period: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, float, str, pd.DataFrame]:
+    """Monta as séries de preços, retornos diários e taxa livre de risco.
+
+    Os retornos simples são calculados como ``preço_t / preço_(t-1) - 1``.
+    Linhas sem retorno válido para todos os símbolos são removidas; são
+    exigidas ao menos 60 observações. A Selic anual alinhada a cada pregão é
+    convertida para taxa diária equivalente por
+    ``(1 + Selic_anual) ** (1 / 252) - 1``.
+
+    Retorna preços, retornos, Selic diária, Selic anual mais recente, data de
+    referência e a mesma tabela de retornos (mantida na tupla por
+    compatibilidade).
+    """
     prices = fetch_prices(tickers, period)
     returns = prices.pct_change().replace([np.inf, -np.inf], np.nan).dropna(how="any")
     if len(returns) < 60:
@@ -172,6 +243,19 @@ def _returns_for(tickers: list[str], period: str) -> tuple[pd.DataFrame, pd.Data
 
 
 def analyze_asset(ticker: str, period: str = "2y") -> dict[str, Any]:
+    """Calcula métricas históricas e CAPM para um ativo.
+
+    Obtém retornos diários do ativo e do IBOVESPA na mesma janela. O retorno
+    histórico e o do mercado são médias diárias multiplicadas por 252; o
+    risco é o desvio padrão amostral diário multiplicado por ``sqrt(252)``.
+    Estima Beta usando retornos excedentes à Selic diária e calcula o retorno
+    CAPM como ``Selic_anual + Beta * (retorno_mercado_anual - Selic_anual)``.
+    O alfa informado é retorno histórico anualizado menos retorno CAPM.
+
+    Percentuais de retorno e risco na resposta são anuais; Beta e preços não
+    são percentuais. A série de preços retornada contém até 252 observações
+    recentes.
+    """
     ticker = normalize_ticker(ticker)
     prices, returns, rf_daily, rf_latest, rf_date, _ = _returns_for([ticker], period)
     asset = returns[ticker].dropna()
@@ -208,6 +292,20 @@ def analyze_asset(ticker: str, period: str = "2y") -> dict[str, Any]:
 
 
 def _portfolio_stats(weights: np.ndarray, mean_returns: np.ndarray, covariance: np.ndarray, rf: float) -> dict[str, float]:
+    """Calcula retorno, risco e Sharpe de uma carteira para pesos dados.
+
+    ``mean_returns`` contém retornos esperados e ``covariance`` a matriz de
+    covariância na mesma unidade e frequência. O retorno é ``w @ médias``.
+    A variância é ``w @ covariância @ w``; para dois ativos, equivale a
+    ``w1²*var1 + w2²*var2 + 2*w1*w2*cov12``. O risco é a raiz quadrada dessa
+    variância. Assim, na planilha, devem ser usadas as variâncias (como
+    VAR.P/VAR.S conforme a convenção adotada), não as médias, nos termos
+    quadráticos.
+
+    Sharpe é ``(retorno - rf) / risco``. A taxa livre de risco precisa estar
+    na mesma frequência do retorno e do risco. Para evitar raiz de um
+    resíduo numérico negativo, a variância é limitada inferiormente a zero.
+    """
     expected_return = float(weights @ mean_returns)
     variance = float(weights @ covariance @ weights)
     volatility = float(np.sqrt(max(variance, 0.0)))
@@ -216,6 +314,16 @@ def _portfolio_stats(weights: np.ndarray, mean_returns: np.ndarray, covariance: 
 
 
 def _optimize_weights(mean_returns: np.ndarray, covariance: np.ndarray, rf: float, objective: str = "sharpe", target_return: float | None = None) -> np.ndarray:
+    """Encontra pesos long-only que minimizam risco ou maximizam Sharpe.
+
+    Começa com pesos iguais e usa SLSQP, impondo que todos os pesos fiquem
+    entre 0 e 1 e somem 1 (sem venda a descoberto). Se ``target_return`` for
+    informado, também exige ``pesos @ mean_returns == target_return``.
+    ``objective="variance"`` minimiza a variância da carteira; o padrão,
+    ``"sharpe"``, maximiza o índice de Sharpe, isto é, minimiza seu negativo.
+    ``mean_returns``, ``covariance`` e ``rf`` devem usar a mesma escala
+    temporal. Erro de convergência é reportado como RuntimeError.
+    """
     n = len(mean_returns)
     x0 = np.repeat(1.0 / n, n)
     constraints: list[dict[str, Any]] = [{"type": "eq", "fun": lambda w: float(np.sum(w) - 1.0)}]
@@ -242,7 +350,17 @@ def _optimize_weights(mean_returns: np.ndarray, covariance: np.ndarray, rf: floa
 
 
 def _cml_points(tangent_stats: dict[str, float], rf: float, frontier_risks: list[float], n: int = 25) -> tuple[list[dict[str, float]], float]:
-    """Build Capital Market Line points E[R] = Rf + Sharpe*sigma from the tangent portfolio."""
+    """Gera pontos da Linha do Mercado de Capitais (CML).
+
+    A inclinação é o Sharpe da carteira tangente:
+    ``(retorno_tangente - rf) / risco_tangente``. Para cada risco ``sigma``,
+    calcula ``E[R] = rf + inclinação * sigma``. ``rf``, retorno e risco
+    precisam estar na mesma escala temporal. Retorna pontos em porcentagem
+    e a inclinação em fração decimal por unidade de risco.
+
+    A extensão do eixo de risco alcança pelo menos 1,5 vez o risco tangente
+    e, se necessário, o maior risco da fronteira recebida.
+    """
     ret = float(tangent_stats["expected_return"])
     vol = float(tangent_stats["volatility"])
     if vol <= 1e-10:
@@ -257,6 +375,36 @@ def _cml_points(tangent_stats: dict[str, float], rf: float, frontier_risks: list
 
 
 def optimize_portfolio(tickers: str | list[str], period: str = "2y") -> dict[str, Any]:
+    """Calcula carteiras de Markowitz e aproxima a fronteira eficiente.
+
+    Etapas:
+
+    1. Normaliza os ativos, busca preços diários ajustados e calcula retornos
+       simples alinhados por data (``preço_t / preço_(t-1) - 1``).
+    2. Calcula o retorno médio diário de cada ativo e multiplica por 252.
+       Calcula a matriz de covariância amostral diária e multiplica por 252.
+       Isso produz médias e covariâncias anuais; o risco resultante também é
+       anual. A covariância corresponde ao papel das variâncias e
+       covariâncias da planilha, embora o projeto use dados diários e
+       estimadores amostrais do Pandas, não os mensais/populacionais do Excel.
+    3. Busca a carteira tangente, maximizando Sharpe em relação à Selic
+       anual mais recente, e a carteira de mínima variância. Ambas são
+       long-only: pesos entre 0% e 100% e soma de 100%.
+    4. Amostra 40 retornos-alvo entre o menor e o maior retorno médio anual
+       individual. Para cada alvo, minimiza a variância sujeita a esse
+       retorno e às restrições de pesos. Pontos em que o otimizador falha
+       são omitidos.
+    5. Retém o ramo eficiente com retorno pelo menos igual ao da carteira
+       de mínima variância e ordena os pontos pelo risco; então calcula a
+       CML a partir da carteira tangente.
+
+    Como em uma tabela do Excel, o retorno de uma combinação é ``w @ médias``
+    e sua variância é ``w @ covariância @ w``. A busca contínua de pesos
+    (com as restrições acima) difere de testar apenas pesos em passos fixos,
+    como 10%. Retornos, riscos e Selic na resposta estão em porcentagem
+    anual; pesos são frações entre 0 e 1. Os resultados são estimativas
+    históricas, não previsões garantidas.
+    """
     assets = parse_tickers(tickers, min_count=2, max_count=8)
     prices, returns, _, rf, rf_date, _ = _returns_for(assets, period)
     asset_returns = returns[assets]
@@ -321,6 +469,13 @@ def optimize_portfolio(tickers: str | list[str], period: str = "2y") -> dict[str
 
 
 def calculate_cml(tickers: str | list[str], period: str = "2y") -> dict[str, Any]:
+    """Retorna a CML e os dados da carteira tangente que a define.
+
+    Reutiliza a otimização de Markowitz e expõe a carteira de maior Sharpe,
+    a carteira de mínima variância, a fronteira eficiente e os pontos da
+    CML. A CML representa combinações da taxa livre de risco com a carteira
+    tangente; não é a mesma curva da fronteira de ativos arriscados.
+    """
     portfolio = optimize_portfolio(tickers, period)
     tangent = portfolio["tangent_portfolio"]
     return {
@@ -339,6 +494,18 @@ def calculate_cml(tickers: str | list[str], period: str = "2y") -> dict[str, Any
 
 
 def calculate_capm(tickers: str | list[str], period: str = "2y") -> dict[str, Any]:
+    """Calcula Betas CAPM e pontos da Linha do Mercado de Títulos (SML).
+
+    Analisa cada ativo em relação ao IBOVESPA, usando :func:`analyze_asset`.
+    Para montar a SML, usa a Selic anual e o retorno histórico anualizado do
+    mercado e aplica ``E[R] = rf + Beta * (retorno_mercado - rf)`` em 30
+    valores de Beta. A faixa vai do menor entre zero e o menor Beta menos
+    0,2 até o maior entre um e o maior Beta mais 0,2.
+
+    A SML relaciona retorno e Beta (risco sistemático), enquanto a CML
+    relaciona retorno e volatilidade total. Os valores da SML estão em
+    porcentagem anual.
+    """
     assets = parse_tickers(tickers, min_count=1, max_count=8)
     analyses = [analyze_asset(ticker, period) for ticker in assets]
     rf = analyses[0]["selic_annual_pct"]
