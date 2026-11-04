@@ -4,6 +4,12 @@ POC educacional para explorar consulta de ações, otimização de carteiras de 
 
 > **Aviso:** projeto acadêmico/educacional, não é recomendação de investimento. Os resultados dependem dos dados e das hipóteses adotadas e não representam garantia de retorno.
 
+## Aplicação
+
+🔗 **https://investia.automaclube.com/**
+
+Aplicação em produção: backend e frontend rodando no **Google Cloud Run** (dois serviços, conforme a seção [Deploy (Cloud Run)](#deploy-cloud-run)). Repositório: https://github.com/Mathezzz/invest-ia
+
 ## Stack
 
 - Python 3.12, LangChain `create_agent` e LangGraph API.
@@ -108,6 +114,8 @@ O otimizador é long-only (pesos entre 0 e 100%, soma dos pesos igual a 100%). A
 6. Não há autenticação por usuário (há apenas uma chave de API `x-api-key` compartilhada, injetada pelo nginx), nem persistência de carteiras do usuário, backtesting ou recomendação personalizada nesta POC.
 
 ## Deploy (Cloud Run)
+
+Aplicação publicada: **https://investia.automaclube.com/** (frontend e backend no Cloud Run).
 
 Dois serviços no Cloud Run, sem banco de dados (runtime in-memory do LangGraph):
 
