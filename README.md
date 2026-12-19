@@ -54,7 +54,7 @@ copy .env.example .env   # Windows; em Linux/macOS use cp .env.example .env
 # Windows PowerShell:
 scripts\run-backend.ps1
 # ou manualmente:
-venv\Scripts\langgraph dev --host 127.0.0.1 --no-browser
+.venv\Scripts\langgraph dev --host 127.0.0.1 --no-browser
 ```
 
 O servidor local do LangGraph fica em `http://localhost:2024` e o health check padrão do LangGraph é o `GET /ok` (endpoint canônico, usado pelo CLI e pelo Studio). O `assistantId` no frontend deve corresponder a `investment_agent`, registrado em `langgraph.json`.
@@ -121,9 +121,9 @@ Dois serviços no Cloud Run, sem banco de dados (runtime in-memory do LangGraph)
 
 1. **`investia-backend`** — imagem `python:3.12-slim` (`Dockerfile` na raiz) que roda o
    `serve.py` (entrypoint do `langgraph_api.cli.main()` com `LANGGRAPH_RUNTIME_EDITION=inmem`).
-   Não precisa de `POSTGRES_URI`/Cloud SQL. O auth é por `x-api-key` (`backend/auth.py`),
-   então a plataforma pode ficar pública (`--allow-unauthenticated`) e a API ainda rejeita
-   quem não tem a chave.
+   Não precisa de `POSTGRES_URI`/Cloud SQL. O serviço é privado via IAM (sem
+   `--allow-unauthenticated`) e também valida `x-api-key` (`backend/auth.py`),
+   rejeitando chamadas sem token IAM válido e sem a chave.
 2. **`investia-frontend`** — SPA React servida pelo nginx (`frontend/Dockerfile`). O nginx
    **faz o proxy dos endpoints `/threads`, `/assistants`, `/info`, `/ok` para o backend** e
    injeta o header `x-api-key` server-side via `envsubst` (`frontend/nginx.conf.template`),
